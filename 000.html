@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <title>微縮傳說：單檔網頁版</title>
+    <style>
+        body { margin: 0; background: #222; display: flex; flex-direction: column; align-items: center; color: white; font-family: sans-serif; overflow: hidden; }
+        canvas { background: #35652d; border: 5px solid #444; box-shadow: 0 0 20px rgba(0,0,0,0.5); cursor: crosshair; }
+        .ui { position: absolute; top: 10px; left: 10px; pointer-events: none; }
+        .controls { position: absolute; bottom: 10px; background: rgba(0,0,0,0.6); padding: 10px; border-radius: 8px; }
+    </style>
+</head>
+<body>
+
+    <div class="ui">
+        <h1>微縮傳說 (Mini AoV)</h1>
+        <div id="hpBar">血量: 100 / 100</div>
+        <div id="status">目標：摧毀敵方紅色主堡！</div>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+
+    <div class="controls">
+        移動: <b>WASD</b> | 普攻: <b>Space</b> | 閃現: <b>F</b>
+    </div>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+// 初始化畫布大小
+canvas.width = 800;
+canvas.height = 400;
+
+// 遊戲物件狀態
+const player = {
+    x: 50, y: 200, size: 20, color: '#3498db', speed: 4, 
+    hp: 100, maxHp: 100, atk: 10, lastShot: 0
+};
+
+const bullets = [];
+const enemies = [
+    { x: 400, y: 200, size: 30, hp: 150, type: 'tower', color: '#e74c3c' }, // 防禦塔
+    { x: 750, y: 200, size: 50, hp: 500, type: 'base', color: '#c0392b' }   // 主堡
+];
+
+const minions = [];
+let spawnTimer = 0;
+
+// 鍵盤監聽
+const keys = {};
+window.onkeydown = (e) => keys[e.key.toLowerCase()] = true;
+window.onkeyup = (e) => keys[e.key.toLowerCase()] = false;
+
+// 閃現功能
+window.addEventListener('keydown', (e) => {
+    if (e.key.toLowerCase() === 'f') {
+        const dist = 80;
+        if (keys['w']) player.y -= dist;
+        if (keys['s']) player.y += dist;
+        if (keys['a']) player.x -= dist;
+        if (keys['d']) player.x += dist;
+    }
+});
+
+function update() {
+    // 玩家移動
+    if (keys['w'] && player.y > 0) player.y -= player.speed;
+    if (keys['s'] && player.y < canvas.height) player.y += player.speed;
+    if (keys['a'] && player.x > 0) player.x -= player.speed;
+    if (keys['d'] && player.x < canvas.width) player.x += player.speed;
+
+    // 自動生成敵方小兵
+    spawnTimer++;
+    if (spawnTimer > 120) {
+        minions.push({ x: 700, y: Math.random() * 400, size: 12, hp: 30, speed: 1.5 });
+        spawnTimer = 0;
+    }
+
+    // 玩家攻擊 (Space)
+    if (keys[' '] && Date.now() - player.lastShot > 300) {
+        bullets.push({ x: player.x, y: player.y, speed: 7 });
+        player.lastShot = Date.now();
+    }
+
+    // 更新子彈
+    bullets.forEach((b, i) => {
+        b.x += b.speed;
+        if (b.x > canvas.width) bullets.splice(i, 1);
+
+        // 碰撞檢測 (簡單圓形碰撞)
+        [...enemies, ...minions].forEach((target, ti) => {
+            let dx = b.x - target.x;
+            let dy = b.y - target.y;
+            let dist = Math.sqrt(dx*dx + dy*dy);
+            if (dist < target.size) {
+                target.hp -= player.atk;
+                bullets.splice(i, 1);
+            }
+        });
+    });
+
+    // 更新小兵與碰撞
+    minions.forEach((m, i) => {
+        m.x -= m.speed;
+        if (m.hp <= 0) minions.splice(i, 1);
+        
+        // 小兵撞到玩家會扣血
+        let dx = m.x - player.x;
+        let dy = m.y - player.y;
+        if (Math.sqrt(dx*dx + dy*dy) < player.size) {
+            player.hp -= 0.5;
+            minions.splice(i, 1);
+        }
+    });
+
+    // 更新敵人 (建築物)
+    enemies.forEach((e, i) => {
+        if (e.hp <= 0) {
+            if (e.type === 'base') alert("勝利！你摧毀了主堡！");
+            enemies.splice(i, 1);
+        }
+    });
+
+    // 死亡判定
+    if (player.hp <= 0) {
+        alert("你被擊敗了！");
+        location.reload();
+    }
+
+    // UI 更新
+    document.getElementById('hpBar').innerText = `血量: ${Math.floor(player.hp)} / ${player.maxHp}`;
+}
+
+function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    // 畫玩家
+    ctx.fillStyle = player.color;
+    ctx.beginPath();
+    ctx.arc(player.x, player.y, player.size, 0, Math.PI*2);
+    ctx.fill();
+
+    // 畫子彈
+    ctx.fillStyle = '#f1c40f';
+    bullets.forEach(b => ctx.fillRect(b.x, b.y-2, 10, 4));
+
+    // 畫小兵
+    ctx.fillStyle = '#95a5a6';
+    minions.forEach(m => {
+        ctx.fillRect(m.x - m.size/2, m.y - m.size/2, m.size, m.size);
+    });
+
+    // 畫建築物
+    enemies.forEach(e => {
+        ctx.fillStyle = e.color;
+        ctx.fillRect(e.x - e.size/2, e.y - e.size/2, e.size, e.size);
+        // 血條
+        ctx.fillStyle = 'red';
+        ctx.fillRect(e.x - 20, e.y - e.size, (e.hp/150)*40, 5);
+    });
+}
+
+function gameLoop() {
+    update();
+    draw();
+    requestAnimationFrame(gameLoop);
+}
+
+gameLoop();
+</script>
+</body>
+</html>
